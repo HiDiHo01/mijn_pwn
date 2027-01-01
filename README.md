@@ -145,17 +145,16 @@ Een leeg datumveld blokkeert de verzending. De datum moet binnen de door
 PWN opgegeven opnameperiode vallen en mag niet in de toekomst liggen.
 De controleknop kan direct beschikbaar worden zodra de conceptstand en datum
 voor een open, geldig verzoek zijn ingevuld. Het relatienummer uit het account
-wordt als ASCII-tekst van één tot zeven cijfers behandeld; de reeds geprefixte
-tiencijferige vorm blijft ondersteund. Een kort nummer (één tot zes cijfers)
-blijft ongewijzigd in het lokale concept. De eerste expliciete controle van het
-opnamenummer moet de voorgestelde canonieke tiencijferige identifier exact
-bevestigen voordat de integratie de plausibiliteitscontrole kan uitvoeren. Bij
-een ontbrekende of afwijkende identifier stopt de controle, zonder een ander
-accountnummer te gebruiken of een meterstand te verzenden. De URL-opbouw en de
-door de eigenaar bevestigde lengtes vormen geen bewijs dat de provider korte
-nummers altijd met voorloopnullen omzet. Die mapping en het ruwe JSON-type
-moeten nog tegen een echte providerrespons worden bevestigd; een onbevestigde
-numerieke JSON-vorm wordt niet stilzwijgend geconverteerd. Een ontbrekende,
+wordt als ASCII-tekst van één tot zeven cijfers behandeld. Volgens de door
+de beheerder bevestigde regel vult de plausibiliteits-URL dit nummer links
+aan met nullen tot precies tien cijfers; bijvoorbeeld `12345` wordt
+`0000012345`. Een al canoniek tiencijferig nummer blijft ondersteund.
+De accountidentiteit blijft gescheiden van het relatienummer uit de
+request-validatierespons; die responswaarde wordt niet overgenomen in de
+plausibiliteits-URL. De eerste verzoekvalidatie moet nog steeds slagen en
+de lokale account- en verzoekgegevens moeten ongewijzigd zijn. Het ruwe
+JSON-type en de werkelijke provideracceptatie zijn niet live geverifieerd;
+een onbevestigde numerieke JSON-vorm wordt niet stilzwijgend geconverteerd. Een ontbrekende,
 lege of `null` huisnummertoevoeging vormt geen blokkade en wordt voor deze
 workflow als `""` verwerkt; een echte toevoeging blijft ongewijzigd. De adres- en
 verzoekvalidatie door PWN en de aparte bevestigingsstap blijven vereist.
@@ -271,6 +270,8 @@ Het `readingNumber` is exact **11 cijfers**, zonder conversie of aanpassing
 (ook een eerste `0` blijft behouden). De URL bevat daarnaast een
 **10-cijferige** relationele identifier die in de waargenomen aanvraag
 bestaat uit de prefix `000` en **zeven cijfers** van het relatienummer.
+Volgens de door de beheerder bevestigde regel worden ook korte accountnummers
+links met nullen aangevuld tot precies tien cijfers.
 Dit URL-formaat is niet automatisch uitwisselbaar met het
 `relationNumber` dat de eerdere `validate-measurement-request`-response
 retourneert; daar is een tiencijferige waarde gezien.

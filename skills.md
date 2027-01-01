@@ -24,11 +24,13 @@ This checklist supplements, and does not override, the repository's `AI_POLICY.m
   additions must not be required for a valid draft, but actual additions and
   validation safeguards must be preserved.
 
-- Before using a proposed canonical short identifier, require exact
-  request-specific corroboration from the authenticated provider. If absent or
-  different, fail closed before any plausibility or final submission call; do
-  not adopt an unrelated validation-response value. Test both outcomes and
-  assert the two validation calls occur exactly once and in order when allowed.
+- Use the owner-confirmed canonical rule for plausibility URLs: pad one to
+  seven ASCII account digits on the left with zeroes to ten digits, preserving
+  an existing canonical value. Do not equate the separate response identifier
+  with the account or use it to replace the account. Require the authenticated
+  request validation to succeed, recheck the account and draft snapshot, and
+  assert the two validation calls occur exactly once and in order. Separate
+  owner-confirmed formatting from live provider acceptance and raw JSON typing.
 - Test local-calendar date bounds in UTC and a negative-offset zone with the
   configured HA time zone patched; wall-clock-dependent future checks should
   use a controlled time.

@@ -7,12 +7,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, UpdateFailed
 
-from .api import (
-    PWNAPIError,
-    PWNReadingNotPlausibleError,
-    PWNReadingRequestClosedError,
-    PWNRelationMappingError,
-)
+from .api import PWNAPIError, PWNReadingNotPlausibleError, PWNReadingRequestClosedError
 from .const import DOMAIN
 from .coordinator import PWNDataUpdateCoordinator, PWNSubmissionDetails
 from .reading_request import _reading_device_info, _register_meter_entities
@@ -97,11 +92,6 @@ class PWNPrepareMeterReadingButton(PWNReadingActionButton):
             raise HomeAssistantError(
                 "PWN has already received or estimated this meter reading; "
                 "the request is no longer available"
-            ) from None
-        except PWNRelationMappingError:
-            raise HomeAssistantError(
-                "PWN could not verify the relation number for this request; "
-                "contact PWN before checking again. Nothing was submitted"
             ) from None
         except PWNReadingNotPlausibleError:
             raise HomeAssistantError(

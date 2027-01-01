@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
-from .api import PWNReadingNotPlausibleError
+from .api import PWNAPI, PWNReadingNotPlausibleError
 from .button import PWNPrepareMeterReadingButton, PWNSubmitMeterReadingButton
 from .const import DATA_READING_REQUESTS, DATA_USER
 from .coordinator import (
@@ -261,7 +261,7 @@ class TestSubmissionWorkflow(unittest.IsolatedAsyncioTestCase):
                     relation = "1" * length
                     coordinator.data[DATA_USER]["relationNumber"] = relation
                     coordinator.api.validate_measurement_request.return_value = {
-                        "relationNumber": relation.zfill(10),
+                        "relationNumber": "9999999999",
                     }
                     address = coordinator.data[DATA_READING_REQUESTS][0]["address"]
                     address.pop("houseNumberAddition")
@@ -277,7 +277,7 @@ class TestSubmissionWorkflow(unittest.IsolatedAsyncioTestCase):
                     )
                     coordinator.api.validate_plausible_reading.assert_awaited_once_with(
                         "01234567890",
-                        relation.zfill(7),
+                        relation,
                         165,
                         datetime(2026, 11, 7, tzinfo=timezone.utc).date(),
                         normalized_address,
@@ -289,47 +289,35 @@ class TestSubmissionWorkflow(unittest.IsolatedAsyncioTestCase):
                         ["validate_measurement_request", "validate_plausible_reading"],
                     )
 
-    async def test_short_relation_without_provider_corroboration_blocks_plausibility(
-        self,
-    ) -> None:
-        """Never use a guessed relation identifier when request validation is ambiguous."""
-        for response in (
-            {},
-            {"relationNumber": None},
-            {"relationNumber": "0000099999"},
-            {"relationNumber": "0012345"},
-        ):
-            with self.subTest(
-                response_type=type(response.get("relationNumber")).__name__
-            ):
-                coordinator = _coordinator()
-                coordinator.data[DATA_USER]["relationNumber"] = "12345"
-                coordinator.api.validate_measurement_request.return_value = response
-                check, confirm = _buttons(coordinator)
-                self.assertTrue(check.available)
-                with self.assertRaisesRegex(
-                    HomeAssistantError, "could not verify the relation number"
-                ):
-                    await check.async_press()
-                coordinator.api.validate_measurement_request.assert_awaited_once()
-                coordinator.api.validate_plausible_reading.assert_not_awaited()
-                coordinator.api.submit_meter_reading.assert_not_awaited()
-                self.assertFalse(confirm.available)
-
-    async def test_short_relation_recheck_revokes_prior_approval(self) -> None:
-        """An uncorroborated recheck cannot reuse an earlier successful check."""
+    async def test_short_relation_uses_account_not_validation_response(self) -> None:
+        """A separate response identifier must never override the account URL."""
         coordinator = _coordinator()
         coordinator.data[DATA_USER]["relationNumber"] = "12345"
         coordinator.api.validate_measurement_request.return_value = {
-            "relationNumber": "0000012345",
+            "relationNumber": "9999999999",
         }
         check, confirm = _buttons(coordinator)
         await check.async_press()
+        args = coordinator.api.validate_plausible_reading.await_args.args
+        self.assertTrue(
+            PWNAPI.build_plausible_reading_url(*args[:2]).endswith(
+                "/01234567890/0000012345"
+            )
+        )
         self.assertTrue(confirm.available)
-        coordinator.api.validate_measurement_request.return_value = {
-            "relationNumber": "0000099999",
-        }
-        with self.assertRaisesRegex(HomeAssistantError, "could not verify"):
+        coordinator.api.submit_meter_reading.assert_not_awaited()
+
+    async def test_short_relation_failed_recheck_revokes_prior_approval(self) -> None:
+        """Failed request validation must not reuse earlier successful checks."""
+        coordinator = _coordinator()
+        coordinator.data[DATA_USER]["relationNumber"] = "12345"
+        check, confirm = _buttons(coordinator)
+        await check.async_press()
+        self.assertTrue(confirm.available)
+        coordinator.api.validate_measurement_request.side_effect = UpdateFailed(
+            "Synthetic validation failure"
+        )
+        with self.assertRaisesRegex(HomeAssistantError, "could not approve"):
             await check.async_press()
         self.assertFalse(confirm.available)
         coordinator.api.validate_plausible_reading.assert_awaited_once()

@@ -35,10 +35,6 @@ class PWNReadingRequestClosedError(PWNAPIError):
     """PWN has already received or estimated this meter-reading request."""
 
 
-class PWNRelationMappingError(PWNAPIError):
-    """PWN did not corroborate the proposed canonical relation identifier."""
-
-
 class PWNReadingNotPlausibleError(PWNAPIError):
     """The entered reading failed PWN plausibility checks; nothing was submitted."""
 
@@ -491,7 +487,8 @@ class PWNAPI:
         """Build the plausibility-check URL without sending any meter readings.
 
         The observed URL contains an 11-digit opname number and a 10-digit
-        relation identifier made from three zeroes and seven relation digits.
+        relation identifier. Left-pad one to seven account digits to ten;
+        retain an already canonical ten-digit identifier.
         The JSON request body and three response fields are confirmed.
         """
         if (
@@ -503,17 +500,20 @@ class PWNAPI:
             raise ValueError(INVALID_READING_NUMBER_MESSAGE)
         if (
             not isinstance(relation_number, str)
-            or len(relation_number) != 7
             or not relation_number.isascii()
             or not relation_number.isdecimal()
+            or not (
+                1 <= len(relation_number) <= 7
+                or (len(relation_number) == 10 and relation_number.startswith("000"))
+            )
         ):
             raise ValueError(
-                "Invalid relation number: expected exactly seven ASCII digits"
+                "Invalid relation number: expected one to seven ASCII digits or a canonical ten-digit identifier"
             )
 
         return (
             f"{DATA_ENDPOINTS['water_usage_validate_plausible_reading']}"
-            f"/{reading_number}/000{relation_number}"
+            f"/{reading_number}/{relation_number.zfill(10)}"
         )
 
     @staticmethod
