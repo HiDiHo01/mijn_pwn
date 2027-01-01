@@ -122,9 +122,9 @@ class TestConfirmedRequestStatus(unittest.IsolatedAsyncioTestCase):
         coordinator.data[DATA_READING_REQUESTS] = [old, new, another]
         coordinator.draft_readings["00012345"] = PWNReadingDraft(
             value=166,
-            entered_at=datetime.now(timezone.utc),
+            entered_at=datetime(2026, 11, 7, tzinfo=timezone.utc),
             reading_number="22222222222",
-            reading_date=datetime.now(timezone.utc).date(),
+            reading_date=datetime(2026, 11, 7, tzinfo=timezone.utc).date(),
         )
         entry = _entry()
         number = PWNReadingDraftNumber(coordinator, entry, "00012345")

@@ -198,7 +198,7 @@ class TestReadingEntities(unittest.TestCase):
             "_find_open_meter_request",
             "_valid_draft_for_request",
             "_extract_relation_number",
-            "_valid_meter_address",
+            "_normalize_meter_address",
             "_reading_date_in_window",
         ):
             setattr(

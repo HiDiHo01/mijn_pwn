@@ -143,6 +143,19 @@ een afzonderlijke `date`-entiteit **Opnamedatum watermeter ({meter_number})**.
 Vul eerst de conceptmeterstand en daarna de **werkelijke opnamedatum** in.
 Een leeg datumveld blokkeert de verzending. De datum moet binnen de door
 PWN opgegeven opnameperiode vallen en mag niet in de toekomst liggen.
+De controleknop kan direct beschikbaar worden zodra de conceptstand en datum
+voor een open, geldig verzoek zijn ingevuld. Het relatienummer uit het account
+wordt als ASCII-tekst van één tot zeven cijfers behandeld; het wordt links met
+nullen aangevuld tot zeven cijfers voor de bestaande tiencijferige URL met
+prefix `000`. De reeds geprefixte tiencijferige vorm blijft ondersteund.
+Deze opvulling volgt de waargenomen URL-opbouw en de door de eigenaar bevestigde
+lengtes; de mapping en het ruwe JSON-type voor korte nummers moeten nog tegen
+een echte providerrespons worden bevestigd. Een niet-bevestigde numerieke
+JSON-vorm wordt niet stilzwijgend geconverteerd. Een ontbrekende, lege of `null`
+huisnummertoevoeging vormt geen blokkade en wordt voor deze workflow als `""`
+verwerkt; een echte toevoeging blijft ongewijzigd. De adres- en
+verzoekvalidatie door PWN en de aparte bevestigingsstap blijven vereist.
+
 Bij een wijziging van de meterstand blijft de eerder gekozen opnamedatum
 staan, maar vervalt een eventuele reeds uitgevoerde plausibiliteitscontrole.
 

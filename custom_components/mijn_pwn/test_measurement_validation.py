@@ -138,6 +138,24 @@ class TestMeasurementValidation(unittest.IsolatedAsyncioTestCase):
 
         mock_request.assert_not_awaited()
 
+    def test_optional_addition_in_validation_response(self) -> None:
+        """Accept absent additions without accepting a malformed value."""
+        for addition in (
+            {},
+            {"houseNumberAddition": None},
+            {"houseNumberAddition": ""},
+            {"houseNumberAddition": "A"},
+        ):
+            with self.subTest(addition=addition):
+                data = self._validation_response()
+                data.pop("houseNumberAddition")
+                data.update(addition)
+                parsed = PWNAPI.parse_measurement_validation(data)
+                self.assertEqual(
+                    parsed["houseNumberAddition"],
+                    addition.get("houseNumberAddition") or "",
+                )
+
     def test_rejects_malformed_validation_responses(self) -> None:
         """Ensure missing token, wrong types, and malformed dates are rejected."""
         valid = self._validation_response()
@@ -153,7 +171,8 @@ class TestMeasurementValidation(unittest.IsolatedAsyncioTestCase):
             {**valid, "readingReason": -1},
             {**valid, "periodStartDate": False},
             {**valid, "periodEndDate": ""},
-            {**valid, "houseNumberAddition": None},
+            {**valid, "houseNumberAddition": True},
+            {**valid, "houseNumberAddition": "X" * 256},
         )
         for data in cases:
             with self.subTest(response_type=type(data).__name__):

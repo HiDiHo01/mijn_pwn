@@ -13,3 +13,13 @@ When asked to address review findings on a pull request:
 7. Never approve, merge, or deploy merely to close reviews. Follow `AI_POLICY.md` for confidential security findings and safe disclosure. Follow `AGENTS.md` for issue creation and technical standards.
 
 This checklist supplements, and does not override, the repository's `AI_POLICY.md` and `AGENTS.md`.
+
+## Meter-reading fixtures and provider identity
+
+- Test all supported relation-number lengths using synthetic strings and preserve
+  the existing ten-digit URL format. Keep unrelated validation-response
+  identifiers separate until provider evidence establishes their equivalence.
+- Use fixed observation dates within synthetic request windows instead of the
+  wall clock, and test the future-date rejection separately. Optional address
+  additions must not be required for a valid draft, but actual additions and
+  validation safeguards must be preserved.

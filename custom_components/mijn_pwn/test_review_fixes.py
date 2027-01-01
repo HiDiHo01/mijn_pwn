@@ -202,15 +202,23 @@ class TestSubmissionValidation(unittest.TestCase):
         self.assertIsNone(coordinator.current_submission_details("00012345"))
 
     def test_invalid_relation_number_blocks_submission(self) -> None:
-        """Require exactly seven digits or the observed ten-digit prefix."""
+        """Reject invalid forms while normalizing valid one-to-seven digit text."""
         coordinator = _coordinator()
         account = coordinator.data[DATA_USER]
-        for relation_number in ("0", "000123", "00012345678", "12345/7", 1234567):
+        for relation_number in ("", "00012345678", "12345/7", 1234567):
             with self.subTest(value=relation_number):
                 account["relationNumber"] = relation_number
                 self.assertIsNone(coordinator.current_submission_details("00012345"))
-        account["relationNumber"] = "0000012345"
-        self.assertIsNotNone(coordinator.current_submission_details("00012345"))
+        for relation_number, expected in (
+            ("0", "0000000"),
+            ("000123", "0000123"),
+            ("0000012345", "0012345"),
+        ):
+            with self.subTest(length=len(relation_number)):
+                account["relationNumber"] = relation_number
+                details = coordinator.current_submission_details("00012345")
+                self.assertIsNotNone(details)
+                self.assertEqual(details.relation_number, expected)
 
     def test_invalid_meter_address_blocks_submission(self) -> None:
         """Reject empty or unsupported address types before posting to PWN."""
@@ -220,7 +228,7 @@ class TestSubmissionValidation(unittest.TestCase):
             ("postalCode", ""),
             ("street", ""),
             ("houseNumber", 1),
-            ("houseNumberAddition", None),
+            ("houseNumberAddition", False),
         ):
             with self.subTest(field=key):
                 original = address[key]

@@ -1,4 +1,4 @@
-"""Validated, privacy-preserving summaries of optional Mijn PWN API payloads."""
+"""Validated, privacy-preserving parsing of Mijn PWN API payloads."""
 
 from datetime import date
 
@@ -69,4 +69,13 @@ def get_water_consumption_status(payload: object) -> str | None:
         return "no_reported_anomaly"
     if isinstance(reason, str):
         return "anomaly_reported"
+    return None
+
+
+def normalize_house_number_addition(value: object) -> str | None:
+    """Represent absent optional additions as empty; reject malformed values."""
+    if value is None:
+        return ""
+    if isinstance(value, str) and len(value) <= 255:
+        return value
     return None
