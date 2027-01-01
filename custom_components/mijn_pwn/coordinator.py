@@ -28,6 +28,7 @@ from .api import (
     PWNReadingRequestClosedError,
 )
 from .const import DATA_READING_REQUESTS, DATA_USER, DOMAIN
+from .data_parsers import normalize_house_number_addition
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -676,7 +677,7 @@ class PWNDataUpdateCoordinator(DataUpdateCoordinator):
 
     @staticmethod
     def _extract_relation_number(account: object) -> str | None:
-        """Validate seven relation digits, with optional observed 000 prefix."""
+        """Normalize one to seven account digits to the canonical URL input."""
         if not isinstance(account, dict):
             return None
         identifier = account.get("relationNumber")
@@ -687,20 +688,27 @@ class PWNDataUpdateCoordinator(DataUpdateCoordinator):
         ):
             return None
         if len(identifier) == 10 and identifier.startswith("000"):
-            identifier = identifier[3:]
-        return identifier if len(identifier) == 7 else None
+            return identifier[3:]
+        if 1 <= len(identifier) <= 7:
+            return identifier.zfill(7)
+        return None
 
     @staticmethod
-    def _valid_meter_address(address: object) -> bool:
-        """Require all PWN submission address fields as bounded strings."""
+    def _normalize_meter_address(address: object) -> dict[str, str] | None:
+        """Require bounded address fields except an optional number addition."""
         if not isinstance(address, dict):
-            return False
-        return all(
-            isinstance(address.get(key), str)
-            and len(address[key]) <= 255
-            and (key == "houseNumberAddition" or bool(address[key].strip()))
-            for key in ("postalCode", "street", "houseNumber", "houseNumberAddition")
-        )
+            return None
+        normalized: dict[str, str] = {}
+        for key in ("postalCode", "street", "houseNumber"):
+            value = address.get(key)
+            if not isinstance(value, str) or not value.strip() or len(value) > 255:
+                return None
+            normalized[key] = value
+        addition = normalize_house_number_addition(address.get("houseNumberAddition"))
+        if addition is None:
+            return None
+        normalized["houseNumberAddition"] = addition
+        return normalized
 
     def current_submission_details(
         self, meter_number: str, *, data: dict[str, object] | None = None
@@ -724,15 +732,15 @@ class PWNDataUpdateCoordinator(DataUpdateCoordinator):
             return None
 
         identifier = self._extract_relation_number(current_data.get(DATA_USER))
-        address = request.get("address")
-        if identifier is None or not self._valid_meter_address(address):
+        address = self._normalize_meter_address(request.get("address"))
+        if identifier is None or address is None:
             return None
 
         if draft.entered_at.tzinfo is None or draft.entered_at.utcoffset() is None:
             return None
         if not self._reading_date_in_window(draft.reading_date, request):
             return None
-        if not isinstance(address, dict) or type(draft.reading_date) is not date:
+        if type(draft.reading_date) is not date:
             return None
 
         return PWNSubmissionDetails(

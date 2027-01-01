@@ -10,6 +10,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import API_TIMEOUT, AUTH_ENDPOINT, DATA_ENDPOINTS
+from .data_parsers import normalize_house_number_addition
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -726,8 +727,8 @@ class PWNAPI:
         relation_number, token = PWNAPI._parse_measurement_identifiers(payload)
         client_type = PWNAPI._parse_measurement_status_code(payload, "clientType")
         reading_reason = PWNAPI._parse_measurement_status_code(payload, "readingReason")
-        addition = payload.get("houseNumberAddition")
-        if not isinstance(addition, str):
+        addition = normalize_house_number_addition(payload.get("houseNumberAddition"))
+        if addition is None:
             raise PWNAPIError(
                 "Invalid measurement validation response: address addition"
             )

@@ -18,7 +18,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4.2.2
 
-      - name: Run tests in Home Assistant 2026.11.0
+      - name: Run tests in Home Assistant 2026.12.4
         run: |
           docker run --rm \
             --network none \
@@ -27,7 +27,7 @@ jobs:
             --workdir /workspace \
             --env PYTHONDONTWRITEBYTECODE=1 \
             --entrypoint python3 \
-            ghcr.io/home-assistant/home-assistant:2026.11.0@sha256:c6c1ca9931036bf3a2c4cc088d8db25dfea3b33935a5ecc83c40349462e2f69e \
+            ghcr.io/home-assistant/home-assistant:2026.12.4@sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea \
             -m unittest -v \
             custom_components.mijn_pwn.test_device_identifiers \
             custom_components.mijn_pwn.test_naming_translations \

@@ -1,9 +1,9 @@
 """Regression tests for the two-step, explicit PWN meter-reading confirmation."""
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -17,6 +17,8 @@ from .coordinator import (
     PWNReadingDraft,
     PWNSubmissionDetails,
 )
+from .date import PWNReadingDate
+from .number import PWNReadingDraftNumber
 
 
 def _coordinator() -> MagicMock:
@@ -157,8 +159,8 @@ def _coordinator() -> MagicMock:
     coordinator._extract_relation_number.side_effect = (
         PWNDataUpdateCoordinator._extract_relation_number
     )
-    coordinator._valid_meter_address.side_effect = (
-        PWNDataUpdateCoordinator._valid_meter_address
+    coordinator._normalize_meter_address.side_effect = (
+        PWNDataUpdateCoordinator._normalize_meter_address
     )
     coordinator.is_submission_uncertain.side_effect = (
         lambda meter_number, reading_number: (
@@ -244,6 +246,165 @@ class TestSubmissionWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(confirm_button.available)
         self.assertFalse(check_button.available)
         self.assertEqual(coordinator._prepared_submissions, {})
+
+    async def test_short_relation_numbers_and_optional_addition(self) -> None:
+        """Enable checking for every supported customer number length and no addition."""
+        for length in range(1, 8):
+            for addition in (
+                {},
+                {"houseNumberAddition": None},
+                {"houseNumberAddition": ""},
+            ):
+                with self.subTest(length=length, addition=addition):
+                    coordinator = _coordinator()
+                    relation = "1" * length
+                    coordinator.data[DATA_USER]["relationNumber"] = relation
+                    address = coordinator.data[DATA_READING_REQUESTS][0]["address"]
+                    address.pop("houseNumberAddition")
+                    address.update(addition)
+                    check, confirm = _buttons(coordinator)
+                    self.assertTrue(check.available)
+                    self.assertFalse(confirm.available)
+                    await check.async_press()
+                    self.assertTrue(confirm.available)
+                    coordinator.api.validate_plausible_reading.assert_awaited_once_with(
+                        "01234567890",
+                        relation.zfill(7),
+                        165,
+                        datetime(2026, 11, 7, tzinfo=timezone.utc).date(),
+                        {**address, "houseNumberAddition": ""},
+                        5,
+                    )
+                    coordinator.api.submit_meter_reading.assert_not_awaited()
+
+    async def test_invalid_relation_or_required_address_blocks_check(self) -> None:
+        """Reject malformed identities and missing required address metadata."""
+        for relation in (
+            None,
+            "",
+            "12345678",
+            "0123456789",
+            "１２３",
+            True,
+            "1/2",
+            " 123",
+            12345,
+        ):
+            with self.subTest(relation_type=type(relation).__name__):
+                coordinator = _coordinator()
+                coordinator.data[DATA_USER]["relationNumber"] = relation
+                check, confirm = _buttons(coordinator)
+                self.assertFalse(check.available)
+                self.assertFalse(confirm.available)
+                coordinator.api.validate_measurement_request.assert_not_awaited()
+        for key in ("postalCode", "street", "houseNumber"):
+            with self.subTest(key=key):
+                coordinator = _coordinator()
+                coordinator.data[DATA_READING_REQUESTS][0]["address"].pop(key)
+                check, confirm = _buttons(coordinator)
+                self.assertFalse(check.available)
+                self.assertFalse(confirm.available)
+
+    async def test_input_enables_check_without_poll_or_submission(self) -> None:
+        """Use the real number/date input actions before the check becomes available."""
+        coordinator = _coordinator()
+        coordinator.draft_readings.clear()
+        coordinator.data[DATA_USER]["relationNumber"] = "12345"
+        coordinator.data[DATA_READING_REQUESTS][0]["address"].pop("houseNumberAddition")
+        entry = MagicMock()
+        entry.unique_id = "fictional-account"
+        entry.entry_id = "fictional-entry"
+        number = PWNReadingDraftNumber(coordinator, entry, "00012345")
+        observation = PWNReadingDate(coordinator, entry, "00012345")
+        check, confirm = _buttons(coordinator)
+        self.assertFalse(check.available)
+        self.assertFalse(observation.available)
+        with patch.object(number, "async_write_ha_state"):
+            await number.async_set_native_value(165)
+        self.assertTrue(observation.available)
+        self.assertFalse(check.available)
+        await observation.async_set_value(date(2026, 10, 25))
+        self.assertTrue(check.available)
+        self.assertFalse(confirm.available)
+        coordinator.async_update_listeners.assert_called()
+        coordinator.api.validate_measurement_request.assert_not_awaited()
+        coordinator.api.submit_meter_reading.assert_not_awaited()
+
+    def test_exact_formats_and_date_window(self) -> None:
+        """Preserve prefixed and padded identifiers and enforce inclusive date bounds."""
+        for relation, expected in (("0012345", "0012345"), ("0000012345", "0012345")):
+            with self.subTest(length=len(relation)):
+                coordinator = _coordinator()
+                coordinator.data[DATA_USER]["relationNumber"] = relation
+                details = coordinator.current_submission_details("00012345")
+                self.assertEqual(details.relation_number, expected)
+        for observation, available in (
+            (date(2026, 10, 24), False),
+            (date(2026, 10, 25), True),
+            (date(2026, 11, 21), True),
+            (date(2026, 11, 22), False),
+        ):
+            with self.subTest(observation=observation):
+                coordinator = _coordinator()
+                coordinator.draft_readings["00012345"] = PWNReadingDraft(
+                    165,
+                    datetime(2026, 11, 7, tzinfo=timezone.utc),
+                    "01234567890",
+                    observation,
+                )
+                check, _ = _buttons(coordinator)
+                self.assertEqual(check.available, available)
+        coordinator = _coordinator()
+        coordinator.data[DATA_READING_REQUESTS][0]["readingDate"] = None
+        coordinator.draft_readings["00012345"] = PWNReadingDraft(
+            165,
+            datetime.now(timezone.utc),
+            "01234567890",
+            datetime.now(timezone.utc).date() + timedelta(days=2),
+        )
+        check, _ = _buttons(coordinator)
+        self.assertFalse(check.available)
+
+    async def test_nonempty_and_malformed_additions(self) -> None:
+        """Keep real additions intact and reject non-text or overlong additions."""
+        coordinator = _coordinator()
+        address = coordinator.data[DATA_READING_REQUESTS][0]["address"]
+        address["houseNumberAddition"] = "A-2"
+        check, confirm = _buttons(coordinator)
+        self.assertTrue(check.available)
+        await check.async_press()
+        self.assertTrue(confirm.available)
+        coordinator.api.validate_measurement_request.assert_awaited_once_with(
+            "01234567890", address
+        )
+        address["houseNumberAddition"] = "B"
+        self.assertFalse(confirm.available)
+        for malformed in (False, 1, [], "X" * 256):
+            with self.subTest(value_type=type(malformed).__name__):
+                address["houseNumberAddition"] = malformed
+                self.assertFalse(check.available)
+                self.assertFalse(confirm.available)
+        coordinator.api.submit_meter_reading.assert_not_awaited()
+
+    async def test_changed_account_during_request_validation_never_checks_or_arms(
+        self,
+    ) -> None:
+        """Reject a new account identity before the account-bound plausibility read."""
+        coordinator = _coordinator()
+        coordinator.data[DATA_USER]["relationNumber"] = "12345"
+        check, confirm = _buttons(coordinator)
+
+        async def change_account(*args: object) -> dict[str, object]:
+            """Simulate a different relation identity before PWN validation returns."""
+            coordinator.data[DATA_USER]["relationNumber"] = "54321"
+            return {}
+
+        coordinator.api.validate_measurement_request.side_effect = change_account
+        with self.assertRaisesRegex(HomeAssistantError, "could not approve"):
+            await check.async_press()
+        self.assertFalse(confirm.available)
+        coordinator.api.validate_plausible_reading.assert_not_awaited()
+        coordinator.api.submit_meter_reading.assert_not_awaited()
 
     async def test_confirmation_without_prior_check_is_rejected(self) -> None:
         """A single press of the old submission button cannot submit directly."""
