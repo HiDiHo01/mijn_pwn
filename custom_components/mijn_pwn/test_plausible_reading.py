@@ -37,6 +37,24 @@ class TestPlausibleReadingURL(unittest.TestCase):
             ),
         )
 
+    def test_short_relation_numbers_use_ten_digit_url(self) -> None:
+        """Pad every supported relation length without changing the request ID."""
+        for relation in (
+            "1",
+            "12",
+            "123",
+            "1234",
+            "12345",
+            "123456",
+            "1234567",
+            "0001234567",
+        ):
+            with self.subTest(length=len(relation)):
+                self.assertEqual(
+                    PWNAPI.build_plausible_reading_url("01234567890", relation),
+                    f"{API_URL}/api/WaterUsage/validate-plausible-reading/01234567890/{relation.zfill(10)}",
+                )
+
     @staticmethod
     def _address() -> dict[str, object]:
         """Create fictional address fields for request-body tests."""
@@ -158,13 +176,14 @@ class TestPlausibleReadingURL(unittest.TestCase):
                     PWNAPI.build_plausible_reading_url(opname_number, "1234567")
 
     def test_reject_invalid_relation_numbers(self) -> None:
-        """Reject already-prefixed IDs rather than silently double-prefixing."""
+        """Reject unsupported lengths and non-ASCII relation identifiers."""
         invalid: tuple[object, ...] = (
             None,
             "",
-            "123456",
             "12345678",
-            "0001234567",
+            "123456789",
+            "1234567890",
+            "00001234567",
             "123/567",
             "１２３４５６７",
             1234567,

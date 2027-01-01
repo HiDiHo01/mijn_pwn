@@ -26,7 +26,6 @@ from .api import (
     PWNAPIError,
     PWNAPIServerError,
     PWNReadingRequestClosedError,
-    PWNRelationMappingError,
 )
 from .const import DATA_READING_REQUESTS, DATA_USER, DOMAIN
 from .data_parsers import normalize_house_number_addition
@@ -115,23 +114,6 @@ class PWNSubmissionDetails:
     street: str
     house_number: str
     house_number_addition: str
-
-    def relation_number_for_plausibility(self, validation: object) -> str:
-        """Use a short identifier only when the exact request corroborates it.
-
-        The provider's validation-response relation identifier may be distinct.
-        An exact match to the expected prefixed candidate is required; never
-        substitute a different response value for the authenticated account.
-        """
-        if len(self.relation_number) == 7:
-            return self.relation_number
-        candidate = self.relation_number.zfill(7)
-        if (
-            not isinstance(validation, dict)
-            or validation.get("relationNumber") != f"000{candidate}"
-        ):
-            raise PWNRelationMappingError("PWN relation number was not corroborated")
-        return candidate
 
     def as_address(self) -> dict[str, object]:
         """Build only the expected address fields for the PWN API."""
@@ -695,7 +677,7 @@ class PWNDataUpdateCoordinator(DataUpdateCoordinator):
 
     @staticmethod
     def _extract_relation_number(account: object) -> str | None:
-        """Preserve short account digits until the provider corroborates them."""
+        """Preserve valid account digits for the ten-digit plausibility URL."""
         if not isinstance(account, dict):
             return None
         identifier = account.get("relationNumber")
@@ -833,7 +815,7 @@ class PWNDataUpdateCoordinator(DataUpdateCoordinator):
                 raise ValueError("Submission outcome unknown; verify with PWN first")
 
             try:
-                validation = await self.api.validate_measurement_request(
+                await self.api.validate_measurement_request(
                     details.reading_number, details.as_address()
                 )
             except PWNReadingRequestClosedError:
@@ -844,10 +826,9 @@ class PWNDataUpdateCoordinator(DataUpdateCoordinator):
             if self.current_submission_details(details.meter_number) != details:
                 raise ValueError("Meter reading changed during request validation")
 
-            relation_number = details.relation_number_for_plausibility(validation)
             result = await self.api.validate_plausible_reading(
                 details.reading_number,
-                relation_number,
+                details.relation_number,
                 details.value,
                 details.reading_date,
                 details.as_address(),
