@@ -145,15 +145,19 @@ Een leeg datumveld blokkeert de verzending. De datum moet binnen de door
 PWN opgegeven opnameperiode vallen en mag niet in de toekomst liggen.
 De controleknop kan direct beschikbaar worden zodra de conceptstand en datum
 voor een open, geldig verzoek zijn ingevuld. Het relatienummer uit het account
-wordt als ASCII-tekst van één tot zeven cijfers behandeld; het wordt links met
-nullen aangevuld tot zeven cijfers voor de bestaande tiencijferige URL met
-prefix `000`. De reeds geprefixte tiencijferige vorm blijft ondersteund.
-Deze opvulling volgt de waargenomen URL-opbouw en de door de eigenaar bevestigde
-lengtes; de mapping en het ruwe JSON-type voor korte nummers moeten nog tegen
-een echte providerrespons worden bevestigd. Een niet-bevestigde numerieke
-JSON-vorm wordt niet stilzwijgend geconverteerd. Een ontbrekende, lege of `null`
-huisnummertoevoeging vormt geen blokkade en wordt voor deze workflow als `""`
-verwerkt; een echte toevoeging blijft ongewijzigd. De adres- en
+wordt als ASCII-tekst van één tot zeven cijfers behandeld; de reeds geprefixte
+tiencijferige vorm blijft ondersteund. Een kort nummer (één tot zes cijfers)
+blijft ongewijzigd in het lokale concept. De eerste expliciete controle van het
+opnamenummer moet de voorgestelde canonieke tiencijferige identifier exact
+bevestigen voordat de integratie de plausibiliteitscontrole kan uitvoeren. Bij
+een ontbrekende of afwijkende identifier stopt de controle, zonder een ander
+accountnummer te gebruiken of een meterstand te verzenden. De URL-opbouw en de
+door de eigenaar bevestigde lengtes vormen geen bewijs dat de provider korte
+nummers altijd met voorloopnullen omzet. Die mapping en het ruwe JSON-type
+moeten nog tegen een echte providerrespons worden bevestigd; een onbevestigde
+numerieke JSON-vorm wordt niet stilzwijgend geconverteerd. Een ontbrekende,
+lege of `null` huisnummertoevoeging vormt geen blokkade en wordt voor deze
+workflow als `""` verwerkt; een echte toevoeging blijft ongewijzigd. De adres- en
 verzoekvalidatie door PWN en de aparte bevestigingsstap blijven vereist.
 
 Bij een wijziging van de meterstand blijft de eerder gekozen opnamedatum

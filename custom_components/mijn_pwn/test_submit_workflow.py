@@ -4,6 +4,7 @@ import asyncio
 from datetime import date, datetime, timedelta, timezone
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -259,6 +260,9 @@ class TestSubmissionWorkflow(unittest.IsolatedAsyncioTestCase):
                     coordinator = _coordinator()
                     relation = "1" * length
                     coordinator.data[DATA_USER]["relationNumber"] = relation
+                    coordinator.api.validate_measurement_request.return_value = {
+                        "relationNumber": relation.zfill(10),
+                    }
                     address = coordinator.data[DATA_READING_REQUESTS][0]["address"]
                     address.pop("houseNumberAddition")
                     address.update(addition)
@@ -267,15 +271,71 @@ class TestSubmissionWorkflow(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(confirm.available)
                     await check.async_press()
                     self.assertTrue(confirm.available)
+                    normalized_address = {**address, "houseNumberAddition": ""}
+                    coordinator.api.validate_measurement_request.assert_awaited_once_with(
+                        "01234567890", normalized_address
+                    )
                     coordinator.api.validate_plausible_reading.assert_awaited_once_with(
                         "01234567890",
                         relation.zfill(7),
                         165,
                         datetime(2026, 11, 7, tzinfo=timezone.utc).date(),
-                        {**address, "houseNumberAddition": ""},
+                        normalized_address,
                         5,
                     )
                     coordinator.api.submit_meter_reading.assert_not_awaited()
+                    self.assertEqual(
+                        [item[0] for item in coordinator.api.mock_calls],
+                        ["validate_measurement_request", "validate_plausible_reading"],
+                    )
+
+    async def test_short_relation_without_provider_corroboration_blocks_plausibility(
+        self,
+    ) -> None:
+        """Never use a guessed relation identifier when request validation is ambiguous."""
+        for response in (
+            {},
+            {"relationNumber": None},
+            {"relationNumber": "0000099999"},
+            {"relationNumber": "0012345"},
+        ):
+            with self.subTest(
+                response_type=type(response.get("relationNumber")).__name__
+            ):
+                coordinator = _coordinator()
+                coordinator.data[DATA_USER]["relationNumber"] = "12345"
+                coordinator.api.validate_measurement_request.return_value = response
+                check, confirm = _buttons(coordinator)
+                self.assertTrue(check.available)
+                with self.assertRaisesRegex(
+                    HomeAssistantError, "could not verify the relation number"
+                ):
+                    await check.async_press()
+                coordinator.api.validate_measurement_request.assert_awaited_once()
+                coordinator.api.validate_plausible_reading.assert_not_awaited()
+                coordinator.api.submit_meter_reading.assert_not_awaited()
+                self.assertFalse(confirm.available)
+
+    async def test_short_relation_recheck_revokes_prior_approval(self) -> None:
+        """An uncorroborated recheck cannot reuse an earlier successful check."""
+        coordinator = _coordinator()
+        coordinator.data[DATA_USER]["relationNumber"] = "12345"
+        coordinator.api.validate_measurement_request.return_value = {
+            "relationNumber": "0000012345",
+        }
+        check, confirm = _buttons(coordinator)
+        await check.async_press()
+        self.assertTrue(confirm.available)
+        coordinator.api.validate_measurement_request.return_value = {
+            "relationNumber": "0000099999",
+        }
+        with self.assertRaisesRegex(HomeAssistantError, "could not verify"):
+            await check.async_press()
+        self.assertFalse(confirm.available)
+        coordinator.api.validate_plausible_reading.assert_awaited_once()
+        with self.assertRaises(HomeAssistantError):
+            await confirm.async_press()
+        coordinator.api.submit_meter_reading.assert_not_awaited()
 
     async def test_invalid_relation_or_required_address_blocks_check(self) -> None:
         """Reject malformed identities and missing required address metadata."""
@@ -330,40 +390,57 @@ class TestSubmissionWorkflow(unittest.IsolatedAsyncioTestCase):
         coordinator.api.validate_measurement_request.assert_not_awaited()
         coordinator.api.submit_meter_reading.assert_not_awaited()
 
-    def test_exact_formats_and_date_window(self) -> None:
-        """Preserve prefixed and padded identifiers and enforce inclusive date bounds."""
+    def test_exact_relation_formats(self) -> None:
+        """Preserve the established padded and prefixed identifiers."""
         for relation, expected in (("0012345", "0012345"), ("0000012345", "0012345")):
             with self.subTest(length=len(relation)):
                 coordinator = _coordinator()
                 coordinator.data[DATA_USER]["relationNumber"] = relation
                 details = coordinator.current_submission_details("00012345")
                 self.assertEqual(details.relation_number, expected)
-        for observation, available in (
-            (date(2026, 10, 24), False),
-            (date(2026, 10, 25), True),
-            (date(2026, 11, 21), True),
-            (date(2026, 11, 22), False),
-        ):
-            with self.subTest(observation=observation):
-                coordinator = _coordinator()
-                coordinator.draft_readings["00012345"] = PWNReadingDraft(
-                    165,
-                    datetime(2026, 11, 7, tzinfo=timezone.utc),
-                    "01234567890",
-                    observation,
-                )
-                check, _ = _buttons(coordinator)
-                self.assertEqual(check.available, available)
+
+    def test_date_window_in_utc_and_negative_offset(self) -> None:
+        """Enforce inclusive local-calendar bounds regardless of runner timezone."""
+        cases = (
+            ("UTC", date(2026, 10, 25), date(2026, 11, 21)),
+            ("America/Los_Angeles", date(2026, 10, 24), date(2026, 11, 20)),
+        )
+        for zone, start, end in cases:
+            with patch("homeassistant.util.dt.DEFAULT_TIME_ZONE", ZoneInfo(zone)):
+                for observation, available in (
+                    (start - timedelta(days=1), False),
+                    (start, True),
+                    (end, True),
+                    (end + timedelta(days=1), False),
+                ):
+                    with self.subTest(zone=zone, observation=observation):
+                        coordinator = _coordinator()
+                        coordinator.draft_readings["00012345"] = PWNReadingDraft(
+                            165,
+                            datetime(2026, 11, 7, tzinfo=timezone.utc),
+                            "01234567890",
+                            observation,
+                        )
+                        check, _ = _buttons(coordinator)
+                        self.assertEqual(check.available, available)
+
+    def test_future_observation_date_without_end_bound(self) -> None:
+        """Reject a future local date even when the provider omits the upper bound."""
         coordinator = _coordinator()
         coordinator.data[DATA_READING_REQUESTS][0]["readingDate"] = None
+        now = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
         coordinator.draft_readings["00012345"] = PWNReadingDraft(
             165,
-            datetime.now(timezone.utc),
+            now,
             "01234567890",
-            datetime.now(timezone.utc).date() + timedelta(days=2),
+            now.date() + timedelta(days=1),
         )
-        check, _ = _buttons(coordinator)
-        self.assertFalse(check.available)
+        with (
+            patch("homeassistant.util.dt.DEFAULT_TIME_ZONE", timezone.utc),
+            patch("homeassistant.util.dt.now", return_value=now),
+        ):
+            check, _ = _buttons(coordinator)
+            self.assertFalse(check.available)
 
     async def test_nonempty_and_malformed_additions(self) -> None:
         """Keep real additions intact and reject non-text or overlong additions."""

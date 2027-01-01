@@ -210,8 +210,8 @@ class TestSubmissionValidation(unittest.TestCase):
                 account["relationNumber"] = relation_number
                 self.assertIsNone(coordinator.current_submission_details("00012345"))
         for relation_number, expected in (
-            ("0", "0000000"),
-            ("000123", "0000123"),
+            ("0", "0"),
+            ("000123", "000123"),
             ("0000012345", "0012345"),
         ):
             with self.subTest(length=len(relation_number)):

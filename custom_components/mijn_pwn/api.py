@@ -35,6 +35,10 @@ class PWNReadingRequestClosedError(PWNAPIError):
     """PWN has already received or estimated this meter-reading request."""
 
 
+class PWNRelationMappingError(PWNAPIError):
+    """PWN did not corroborate the proposed canonical relation identifier."""
+
+
 class PWNReadingNotPlausibleError(PWNAPIError):
     """The entered reading failed PWN plausibility checks; nothing was submitted."""
 

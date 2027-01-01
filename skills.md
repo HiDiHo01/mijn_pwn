@@ -23,3 +23,12 @@ This checklist supplements, and does not override, the repository's `AI_POLICY.m
   wall clock, and test the future-date rejection separately. Optional address
   additions must not be required for a valid draft, but actual additions and
   validation safeguards must be preserved.
+
+- Before using a proposed canonical short identifier, require exact
+  request-specific corroboration from the authenticated provider. If absent or
+  different, fail closed before any plausibility or final submission call; do
+  not adopt an unrelated validation-response value. Test both outcomes and
+  assert the two validation calls occur exactly once and in order when allowed.
+- Test local-calendar date bounds in UTC and a negative-offset zone with the
+  configured HA time zone patched; wall-clock-dependent future checks should
+  use a controlled time.
